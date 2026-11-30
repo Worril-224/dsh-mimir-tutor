@@ -24,6 +24,8 @@ function fakeContext() {
   const listeners = new Map()
   // Workspace membership is a separate registration; record every attach.
   const attached = []
+  // Permission presets applied to newly created Sessions.
+  const permissions = []
   const ctx = {
     tools: {
       register(definition) {
@@ -102,12 +104,20 @@ function fakeContext() {
       async mount() {},
     },
     get(name) {
-      if (name !== 'workspaceRegistry') return undefined
-      return {
-        async resolveByPath() {
-          return { attachSession: async (id) => { attached.push(id) } }
-        },
+      if (name === 'workspaceRegistry') {
+        return {
+          async resolveByPath() {
+            return { attachSession: async (id) => { attached.push(id) } }
+          },
+        }
       }
+      if (name === 'permissionPresets') {
+        return {
+          set(session, preset) { permissions.push([session.id, preset]) },
+          current(session) { return permissions.findLast(([id]) => id === session.id)?.[1] },
+        }
+      }
+      return undefined
     },
     sessionTitle: {
       rename(session, title) {
@@ -119,7 +129,7 @@ function fakeContext() {
       },
     },
   }
-  return { ctx, tools, agents, listeners, attached }
+  return { ctx, tools, agents, listeners, attached, permissions }
 }
 
 function fakeLeader() {
@@ -141,8 +151,8 @@ function fakeLeader() {
 const exec = (agent) => ({ agent, signal: new AbortController().signal, callId: 'call-1' })
 
 test('leader opens a tutor Session, titles it, and writes its first message', async () => {
-  const { ctx, tools, agents, attached } = fakeContext()
-  applyLeader(ctx)
+  const { ctx, tools, agents, attached, permissions } = fakeContext()
+  applyLeader(ctx, { tutorPermission: 'auto' })
   const leader = fakeLeader()
 
   const opened = await tools.get('mimir_leader_open').execute(
@@ -156,6 +166,9 @@ test('leader opens a tutor Session, titles it, and writes its first message', as
   // D5 regression: the Session must be registered into its Workspace, or the
   // learner only ever finds it under "未分组".
   assert.deepEqual(attached, [opened.sessionId])
+  // The plugin row config selects the tutor's permission preset.
+  assert.deepEqual(permissions, [[opened.sessionId, 'auto']])
+  assert.match(opened.note, /权限：自动授权/)
   const tutor = agents.get(opened.sessionId)
   // Regression: the harness's serializer groups wire messages by `role`. A
   // message without `role: 'user'` used to reach the DeepSeek adapter, which
@@ -178,8 +191,8 @@ test('leader opens a tutor Session, titles it, and writes its first message', as
 })
 
 test('leader lists, sends, reads, and stops its tutors', async () => {
-  const { ctx, tools, agents, attached } = fakeContext()
-  applyLeader(ctx)
+  const { ctx, tools, agents, attached, permissions } = fakeContext()
+  applyLeader(ctx, { tutorPermission: 'auto' })
   const leader = fakeLeader()
 
   const opened = await tools.get('mimir_leader_open').execute(

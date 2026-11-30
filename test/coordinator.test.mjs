@@ -7,7 +7,13 @@ import path from 'node:path'
 process.env.DSH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'mimir-test-'))
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Coordinator, attachSessionToWorkspace } from '../coordinator.js'
+import {
+  Coordinator,
+  applySessionPermission,
+  attachSessionToWorkspace,
+  permissionLabel,
+  resolveTutorPermission,
+} from '../coordinator.js'
 
 /** Let queued promise continuations run. */
 const tick = () => new Promise((resolve) => setImmediate(resolve))
@@ -135,4 +141,57 @@ test('workspace attach swallows registry failures', async () => {
     },
   }
   assert.equal(await attachSessionToWorkspace(ctx, 'session-a', '/vault'), false)
+})
+
+test('tutor permission resolves aliases, config, and the environment override', () => {
+  const saved = process.env.MIMIR_TUTOR_PERMISSION
+  try {
+    delete process.env.MIMIR_TUTOR_PERMISSION
+    assert.equal(resolveTutorPermission(undefined), 'workspace-write')
+    assert.equal(resolveTutorPermission('workspace'), 'workspace-write')
+    assert.equal(resolveTutorPermission('工作区'), 'workspace-write')
+    assert.equal(resolveTutorPermission('自动授权'), 'auto')
+    assert.equal(resolveTutorPermission('auto'), 'auto')
+    assert.equal(resolveTutorPermission('my-custom-preset'), 'my-custom-preset')
+
+    process.env.MIMIR_TUTOR_PERMISSION = 'auto'
+    assert.equal(resolveTutorPermission('workspace-write'), 'auto')
+  } finally {
+    if (saved === undefined) delete process.env.MIMIR_TUTOR_PERMISSION
+    else process.env.MIMIR_TUTOR_PERMISSION = saved
+  }
+})
+
+test('permission labels are user facing', () => {
+  assert.equal(permissionLabel('auto'), '自动授权')
+  assert.equal(permissionLabel('workspace-write'), '工作区内修改')
+  assert.equal(permissionLabel('danger-full-access'), '完全访问')
+  assert.equal(permissionLabel('custom'), 'custom')
+})
+
+test('applying a permission preset reports the effective preset', () => {
+  const applied = []
+  const session = { id: 'session-a' }
+  const ctx = {
+    get(name) {
+      if (name !== 'permissionPresets') return undefined
+      return {
+        set(subject, preset) { applied.push([subject.id, preset]) },
+        current() { return applied.at(-1)?.[1] },
+      }
+    },
+  }
+  assert.equal(applySessionPermission(ctx, session, 'auto'), 'auto')
+  assert.deepEqual(applied, [['session-a', 'auto']])
+})
+
+test('permission application leaves an unavailable service or preset alone', () => {
+  const session = { id: 'session-a' }
+  assert.equal(applySessionPermission({}, session, 'auto'), undefined)
+  const ctx = {
+    get() {
+      return { set() { throw new Error('permission: unknown preset "auto"') } }
+    },
+  }
+  assert.equal(applySessionPermission(ctx, session, 'auto'), undefined)
 })

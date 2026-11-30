@@ -93,6 +93,74 @@ export async function attachSessionToWorkspace(ctx, sessionId, cwd) {
   }
 }
 
+/** Permission preset for a newly opened tutor Session when nothing overrides it. */
+export const DEFAULT_TUTOR_PERMISSION = 'workspace-write'
+
+/** Spoken and document spellings a caller may use for the two common presets. */
+const PERMISSION_ALIASES = new Map([
+  ['auto', 'auto'],
+  ['自动', 'auto'],
+  ['自动授权', 'auto'],
+  ['workspace', 'workspace-write'],
+  ['workspace-write', 'workspace-write'],
+  ['工作区', 'workspace-write'],
+  ['工作区内修改', 'workspace-write'],
+  ['danger-full-access', 'danger-full-access'],
+  ['完全访问', 'danger-full-access'],
+])
+
+/**
+ * Resolve the permission preset a new tutor Session should start with.
+ *
+ * The plugin row's `config.tutorPermission` is the shipped default; the
+ * `MIMIR_TUTOR_PERMISSION` environment variable overrides it so a deployment
+ * can switch without editing YAML. Unknown spellings are passed through, and
+ * the permission service decides whether they exist.
+ * @param {unknown} configured - `config.tutorPermission` from the plugin row.
+ * @returns {string} the preset name to request.
+ */
+export function resolveTutorPermission(configured) {
+  const fromConfig = typeof configured === 'string' ? configured.trim() : ''
+  const fromEnv = typeof process.env.MIMIR_TUTOR_PERMISSION === 'string'
+    ? process.env.MIMIR_TUTOR_PERMISSION.trim()
+    : ''
+  const requested = fromEnv !== '' ? fromEnv : fromConfig
+  if (requested === '') return DEFAULT_TUTOR_PERMISSION
+  return PERMISSION_ALIASES.get(requested) ?? requested
+}
+
+/**
+ * Apply one permission preset to a freshly created Session.
+ *
+ * The service is optional and read lazily: a deployment without permission
+ * presets keeps its composed defaults. An unknown preset, or Auto without its
+ * integration mounted, leaves the Session untouched.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {object} session - the created Session.
+ * @param {string} name - preset to select.
+ * @returns {string | undefined} the effective preset, or undefined when unchanged.
+ */
+export function applySessionPermission(ctx, session, name) {
+  try {
+    if (typeof ctx.get !== 'function') return undefined
+    const permissions = ctx.get('permissionPresets')
+    if (permissions === undefined || typeof permissions.set !== 'function') return undefined
+    permissions.set(session, name)
+    return typeof permissions.current === 'function' ? permissions.current(session) : name
+  } catch {
+    // An unavailable preset must not fail the tool call that opened the Session.
+    return undefined
+  }
+}
+
+/** Human-readable label for one permission preset. */
+export function permissionLabel(name) {
+  if (name === 'auto') return '自动授权'
+  if (name === 'workspace-write') return '工作区内修改'
+  if (name === 'danger-full-access') return '完全访问'
+  return name
+}
+
 /** Error used when a queued acquire is cancelled before it is granted. */
 function cancelledError() {
   return new Error('共享写锁申请已取消；当前没有获得写锁，也没有写入任何文件。')

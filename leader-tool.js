@@ -15,7 +15,14 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { LEADER_OPENING_MARKER, attachSessionToWorkspace, getCoordinator } from './coordinator.js'
+import {
+  LEADER_OPENING_MARKER,
+  applySessionPermission,
+  attachSessionToWorkspace,
+  getCoordinator,
+  permissionLabel,
+  resolveTutorPermission,
+} from './coordinator.js'
 
 /** Plugin name shown by the loader. */
 export const name = 'mimir-leader-tools'
@@ -320,8 +327,11 @@ function buildOpening(opening, facts) {
 /**
  * Register the Leader tools.
  * @param {import('@deepseek-ai/cordis').Context} ctx - preset scope carrying the Host services.
+ * @param {{ tutorPermission?: string }} [config] - plugin row config; `tutorPermission`
+ *   selects the permission preset for newly opened tutor Sessions.
  */
-export function apply(ctx) {
+export function apply(ctx, config) {
+  const tutorPermission = resolveTutorPermission(config?.tutorPermission)
   ctx.tools.register({
     name: 'mimir_leader_open',
     description: [
@@ -400,6 +410,7 @@ export function apply(ctx) {
       // Workspace membership is a separate registration the Host does at its own
       // entry points; without it the Session lands under "未分组".
       await attachSessionToWorkspace(ctx, sessionId, cwd)
+      const permission = applySessionPermission(ctx, handle.agent.session, tutorPermission)
       // Capture the sequence before queueing: a fast transport failure settles
       // the turn in well under a second.
       const outcomes = turnOutcome(handle.agent, handle.agent.session.seq)
@@ -428,7 +439,8 @@ export function apply(ctx) {
       return {
         sessionId,
         title: stored,
-        note: `已开启导师会话《${stored}》（${sessionId}），并把你的第一句话发给它；${describeOutcome('第一回合', outcome)}学习者在左侧会话列表里切换过去即可。`,
+        note: `已开启导师会话《${stored}》（${sessionId}），并把你的第一句话发给它；${describeOutcome('第一回合', outcome)}学习者在左侧会话列表里切换过去即可。`
+          + (permission === undefined ? '' : `权限：${permissionLabel(permission)}。`),
       }
     },
   })

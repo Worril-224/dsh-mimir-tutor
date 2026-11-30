@@ -13,7 +13,13 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { LEADER_OPENING_MARKER, attachSessionToWorkspace } from './coordinator.js'
+import {
+  LEADER_OPENING_MARKER,
+  applySessionPermission,
+  attachSessionToWorkspace,
+  permissionLabel,
+  resolveTutorPermission,
+} from './coordinator.js'
 
 /** Plugin name shown by the loader. */
 export const name = 'mimir-new-session'
@@ -79,7 +85,8 @@ function leaderSpawned(agent) {
  * Register the `mimir_new_session` tool.
  * @param {import('@deepseek-ai/cordis').Context} ctx - preset scope carrying the Host services.
  */
-export function apply(ctx) {
+export function apply(ctx, config) {
+  const tutorPermission = resolveTutorPermission(config?.tutorPermission)
   ctx.tools.register({
     name: 'mimir_new_session',
     description: [
@@ -145,6 +152,7 @@ export function apply(ctx) {
       })
 
       await attachSessionToWorkspace(ctx, handle.agent.id, cwd)
+      const permission = applySessionPermission(ctx, handle.agent.session, tutorPermission)
 
       const title = titleOf(args.title)
       let stored = title
@@ -157,7 +165,8 @@ export function apply(ctx) {
       const next = typeof args.next === 'string' && args.next.trim() !== ''
         ? ` 进去之后从这一步开始：${args.next.trim()}`
         : ''
-      const note = `已新开会话《${stored}》。在左侧会话列表里切换过去即可；本会话保留，模块的笔记和图谱都已经写进库里。${next}`
+      const permissionNote = permission === undefined ? '' : `权限：${permissionLabel(permission)}。`
+      const note = `已新开会话《${stored}》。在左侧会话列表里切换过去即可；本会话保留，模块的笔记和图谱都已经写进库里。${permissionNote}${next}`
 
       return { sessionId: handle.agent.id, title: stored, note }
     },

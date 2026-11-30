@@ -144,7 +144,28 @@ Learn/Concepts/
 
 > 工具只负责开启会话和发第一句话，不会替学习者回答导师的问题。导师在自己的会话里提问，学习者切过去回答。
 >
-> Leader 的导师名册和写锁队列都在 Host 进程内。Host 重启后，旧导师会话的对话和笔记仍在磁盘和会话列表里，但 Leader 不能在本次运行里继续调度它们；`mimir_leader_list` 会把它们标成 `offline`，需要时重新开启或直接打开旧会话。
+> 导师名册自 v1.6.0 起持久化在 `$DSH_HOME/storages/mimir-tutor/leaders.json`，Host 重启后仍能列出；写锁队列仍只在进程内。重启后旧导师会话的对话和笔记都在磁盘上，但 Leader 不能在本次运行里调度它们——`mimir_leader_list` 会把它们标成 `offline`，需要时直接打开旧会话。
+
+### 新导师会话的权限（v1.7+）
+
+插件开的导师会话默认用**「工作区内修改」**（`workspace-write` + 提问审批）。想换成**「自动授权」**（`auto`，由 Auto review 集成逐次审核工具调用），改一个配置就行，不用改代码：
+
+```yaml
+# 在 profile 的 cordis.patch.yml 里覆盖这两行的 config
+- id: tool-mimir-leader
+  name: 'dsh-mimir-tutor/leader-tool.js'
+  config:
+    tutorPermission: auto
+- id: tool-mimir-session
+  name: 'dsh-mimir-tutor/session-tool.js'
+  config:
+    tutorPermission: auto
+```
+
+- 取值：`workspace-write`（工作区内修改）、`auto`（自动授权）、`danger-full-access`（完全访问，谨慎），也可以写你已经配置过的其它预设名。中文别名（`工作区`、`自动授权`）同样接受。
+- 临时切换不必改 YAML：环境变量 `MIMIR_TUTOR_PERMISSION` 优先于配置，例如 `MIMIR_TUTOR_PERMISSION=auto`。
+- 权限在会话创建后、第一句话发出前应用；`mimir_leader_open` / `mimir_new_session` 的返回文案会带上生效的权限，方便核对。
+- 目标预设在当前部署里不可用（例如没有挂载 Auto review 却请求 `auto`）时，保持默认权限，工具照常返回，不会因此开不了课。
 
 ## 跨机器同步（v1.5）
 
@@ -185,19 +206,19 @@ plugin_manager  action: install_bundle  target: /绝对路径/dsh-mimir-tutor
 或从 npm 安装（发布后可用；DSH 的插件页可以比较 registry 版本）：
 
 ```text
-plugin_manager  action: install_bundle  target: dsh-mimir-tutor@1.6.1
+plugin_manager  action: install_bundle  target: dsh-mimir-tutor@1.7.0
 ```
 
 或：
 
 ```bash
-dsh plugin --profile web add dsh-mimir-tutor@1.6.1
+dsh plugin --profile web add dsh-mimir-tutor@1.7.0
 ```
 
 从 GitHub 安装（开发版）：
 
 ```bash
-dsh plugin --profile web add github:Worril-224/dsh-mimir-tutor#v1.6.1
+dsh plugin --profile web add github:Worril-224/dsh-mimir-tutor#v1.7.0
 ```
 
 安装后重启 Host（Desktop 重开应用或 `dsh web`），新会话的预设选择器里会出现 **Mimir 导师** 和 **Mimir · Leader**。
@@ -284,6 +305,7 @@ Leader 会先和你确认拆分，再为每个模块调用 `mimir_leader_open`�
 
 ## Changelog
 
+- **v1.7.0** — 新导师会话的权限可配置：插件行新增 `config.tutorPermission`（`workspace-write` 默认 / `auto` 自动授权 / `danger-full-access` …），并支持 `MIMIR_TUTOR_PERMISSION` 环境变量覆盖；创建后立即应用，返回文案回显生效权限。顺带修正 README 里「导师名册只在进程内」的过时说明。
 - **v1.6.1** — 修复 D5：插件用 `ctx.agents.create()` 开的导师会话不登记进工作区，全部落在「未分组」。
   - 创建后调用 `ctx.workspaceRegistry.resolveByPath(cwd)` + `workspace.attachSession(sessionId)`；服务用 `ctx.get()` 懒读，缺失时静默跳过（headless / ACP 等没有工作区的部署照常加载）。
   - `mimir_leader_list` 对名单里的历史会话做一次惰性补登记，旧会话也能回到工作区分组。

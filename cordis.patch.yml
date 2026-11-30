@@ -69,6 +69,10 @@
           allowParallelInProgress: true
       - id: tool-mimir-leader
         name: 'dsh-mimir-tutor/leader-tool.js'
+        config:
+          # 新建导师会话的权限预设：workspace-write（工作区内修改）或 auto（自动授权）。
+          # 环境变量 MIMIR_TUTOR_PERMISSION 优先于这里，便于临时切换。
+          tutorPermission: workspace-write
       - id: tool-mimir-sync
         name: 'dsh-mimir-tutor/sync-tool.js'
       - id: compaction
@@ -262,6 +266,9 @@
           allowParallelInProgress: true
       - id: tool-mimir-session
         name: 'dsh-mimir-tutor/session-tool.js'
+        config:
+          # 与 tool-mimir-leader 一致：新建会话的权限预设。
+          tutorPermission: workspace-write
       - id: tool-mimir-shared-lock
         name: 'dsh-mimir-tutor/shared-lock-tool.js'
       - id: tool-web
