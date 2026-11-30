@@ -86,7 +86,6 @@ function leaderSpawned(agent) {
  * @param {import('@deepseek-ai/cordis').Context} ctx - preset scope carrying the Host services.
  */
 export function apply(ctx, config) {
-  const tutorPermission = resolveTutorPermission(config?.tutorPermission)
   ctx.tools.register({
     name: 'mimir_new_session',
     description: [
@@ -152,7 +151,11 @@ export function apply(ctx, config) {
       })
 
       await attachSessionToWorkspace(ctx, handle.agent.id, cwd)
-      const permission = applySessionPermission(ctx, handle.agent.session, tutorPermission)
+      const permission = applySessionPermission(
+        ctx,
+        handle.agent.session,
+        resolveTutorPermission(config?.tutorPermission),
+      )
 
       const title = titleOf(args.title)
       let stored = title

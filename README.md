@@ -148,24 +148,20 @@ Learn/Concepts/
 
 ### 新导师会话的权限（v1.7+）
 
-插件开的导师会话默认用**「工作区内修改」**（`workspace-write` + 提问审批）。想换成**「自动授权」**（`auto`，由 Auto review 集成逐次审核工具调用），改一个配置就行，不用改代码：
+插件开的导师会话默认用**「工作区内修改」**。想换成**「自动授权」**（`auto`，由 Auto review 集成逐次审核工具调用），改插件自己的配置文件即可：
 
-```yaml
-# 在 profile 的 cordis.patch.yml 里覆盖这两行的 config
-- id: tool-mimir-leader
-  name: 'dsh-mimir-tutor/leader-tool.js'
-  config:
-    tutorPermission: auto
-- id: tool-mimir-session
-  name: 'dsh-mimir-tutor/session-tool.js'
-  config:
-    tutorPermission: auto
+`$DSH_HOME/storages/mimir-tutor/config.json`（macOS 默认是 `~/.dsh/storages/mimir-tutor/config.json`）：
+
+```json
+{ "tutorPermission": "auto" }
 ```
 
-- 取值：`workspace-write`（工作区内修改）、`auto`（自动授权）、`danger-full-access`（完全访问，谨慎），也可以写你已经配置过的其它预设名。中文别名（`工作区`、`自动授权`）同样接受。
-- 临时切换不必改 YAML：环境变量 `MIMIR_TUTOR_PERMISSION` 优先于配置，例如 `MIMIR_TUTOR_PERMISSION=auto`。
-- 权限在会话创建后、第一句话发出前应用；`mimir_leader_open` / `mimir_new_session` 的返回文案会带上生效的权限，方便核对。
-- 目标预设在当前部署里不可用（例如没有挂载 Auto review 却请求 `auto`）时，保持默认权限，工具照常返回，不会因此开不了课。
+- **每次开会话时重新读取**：改完下一次 `mimir_leader_open` / `mimir_new_session` 就生效，不用重启、不用改 YAML。
+- 取值：`workspace-write`（工作区内修改，默认）、`auto`（自动授权）、`danger-full-access`（完全访问，谨慎），也可以写你配置过的其它预设名；中文别名 `工作区` / `自动授权` 同样接受。
+- 临时一次性切换：环境变量 `MIMIR_TUTOR_PERMISSION` 优先于文件。
+- 生效的权限会写进 `mimir_leader_open` / `mimir_new_session` 的返回文案，方便核对。
+- 目标预设在当前部署不可用（例如没挂 Auto review 却要 `auto`）时保持默认权限，工具照常返回，不会因此开不了课。
+- 为什么不用 `cordis.patch.yml`：这两个工具行在预设的嵌套 `plugins` 里，profile 根层 patch 按 id 改不到它们（会报 `entry not found`）。
 
 ## 跨机器同步（v1.5）
 
@@ -206,19 +202,19 @@ plugin_manager  action: install_bundle  target: /绝对路径/dsh-mimir-tutor
 或从 npm 安装（发布后可用；DSH 的插件页可以比较 registry 版本）：
 
 ```text
-plugin_manager  action: install_bundle  target: dsh-mimir-tutor@1.7.0
+plugin_manager  action: install_bundle  target: dsh-mimir-tutor@1.7.1
 ```
 
 或：
 
 ```bash
-dsh plugin --profile web add dsh-mimir-tutor@1.7.0
+dsh plugin --profile web add dsh-mimir-tutor@1.7.1
 ```
 
 从 GitHub 安装（开发版）：
 
 ```bash
-dsh plugin --profile web add github:Worril-224/dsh-mimir-tutor#v1.7.0
+dsh plugin --profile web add github:Worril-224/dsh-mimir-tutor#v1.7.1
 ```
 
 安装后重启 Host（Desktop 重开应用或 `dsh web`），新会话的预设选择器里会出现 **Mimir 导师** 和 **Mimir · Leader**。
@@ -305,6 +301,7 @@ Leader 会先和你确认拆分，再为每个模块调用 `mimir_leader_open`�
 
 ## Changelog
 
+- **v1.7.1** — 修正权限配置的入口：这两个工具行在预设的嵌套 `plugins` 里，profile 根层 patch 按 id 改不到，所以 1.7.0 里的「改 `cordis.patch.yml`」实际不可用。改为读插件自己的 `$DSH_HOME/storages/mimir-tutor/config.json`（`{"tutorPermission":"auto"}`），每次开会话时重新读取，改完即时生效；`MIMIR_TUTOR_PERMISSION` 仍可临时覆盖，行内 `config.tutorPermission` 降级为出厂默认。
 - **v1.7.0** — 新导师会话的权限可配置：插件行新增 `config.tutorPermission`（`workspace-write` 默认 / `auto` 自动授权 / `danger-full-access` …），并支持 `MIMIR_TUTOR_PERMISSION` 环境变量覆盖；创建后立即应用，返回文案回显生效权限。顺带修正 README 里「导师名册只在进程内」的过时说明。
 - **v1.6.1** — 修复 D5：插件用 `ctx.agents.create()` 开的导师会话不登记进工作区，全部落在「未分组」。
   - 创建后调用 `ctx.workspaceRegistry.resolveByPath(cwd)` + `workspace.attachSession(sessionId)`；服务用 `ctx.get()` 懒读，缺失时静默跳过（headless / ACP 等没有工作区的部署照常加载）。

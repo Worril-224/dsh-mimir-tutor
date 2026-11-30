@@ -331,7 +331,6 @@ function buildOpening(opening, facts) {
  *   selects the permission preset for newly opened tutor Sessions.
  */
 export function apply(ctx, config) {
-  const tutorPermission = resolveTutorPermission(config?.tutorPermission)
   ctx.tools.register({
     name: 'mimir_leader_open',
     description: [
@@ -410,7 +409,13 @@ export function apply(ctx, config) {
       // Workspace membership is a separate registration the Host does at its own
       // entry points; without it the Session lands under "未分组".
       await attachSessionToWorkspace(ctx, sessionId, cwd)
-      const permission = applySessionPermission(ctx, handle.agent.session, tutorPermission)
+      // Resolve per call: the settings file is re-read so an edit applies to the
+      // next Session without restarting the Host.
+      const permission = applySessionPermission(
+        ctx,
+        handle.agent.session,
+        resolveTutorPermission(config?.tutorPermission),
+      )
       // Capture the sequence before queueing: a fast transport failure settles
       // the turn in well under a second.
       const outcomes = turnOutcome(handle.agent, handle.agent.session.seq)

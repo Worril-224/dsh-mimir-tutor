@@ -93,6 +93,36 @@ export async function attachSessionToWorkspace(ctx, sessionId, cwd) {
   }
 }
 
+/**
+ * Absolute path of the plugin's own settings file.
+ *
+ * The two tool rows live inside each preset's nested `plugins` list, so a
+ * profile-level patch cannot target them by id. The file gives the learner one
+ * stable place to change behaviour without editing a preset tree.
+ * @returns {string} path to `config.json` under the plugin's storage directory.
+ */
+export function tutorConfigPath() {
+  const home = process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh')
+  return path.join(home, 'storages', 'mimir-tutor', 'config.json')
+}
+
+/**
+ * Read `tutorPermission` from the plugin settings file, re-read on every call
+ * so an edit applies to the next Session without restarting the Host.
+ * @returns {string} the configured value, or an empty string when absent.
+ */
+function permissionFromFile() {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(tutorConfigPath(), 'utf8'))
+    if (parsed === null || typeof parsed !== 'object') return ''
+    const value = parsed.tutorPermission
+    return typeof value === 'string' ? value.trim() : ''
+  } catch {
+    // A missing or malformed file means "not configured".
+    return ''
+  }
+}
+
 /** Permission preset for a newly opened tutor Session when nothing overrides it. */
 export const DEFAULT_TUTOR_PERMISSION = 'workspace-write'
 
@@ -112,10 +142,11 @@ const PERMISSION_ALIASES = new Map([
 /**
  * Resolve the permission preset a new tutor Session should start with.
  *
- * The plugin row's `config.tutorPermission` is the shipped default; the
- * `MIMIR_TUTOR_PERMISSION` environment variable overrides it so a deployment
- * can switch without editing YAML. Unknown spellings are passed through, and
- * the permission service decides whether they exist.
+ * `MIMIR_TUTOR_PERMISSION` overrides everything for one run;
+ * `$DSH_HOME/storages/mimir-tutor/config.json` (`{"tutorPermission":"auto"}`)
+ * is the editable default; the plugin row's `config.tutorPermission` is the
+ * shipped fallback. Unknown spellings are passed through, and the permission
+ * service decides whether they exist.
  * @param {unknown} configured - `config.tutorPermission` from the plugin row.
  * @returns {string} the preset name to request.
  */
@@ -124,7 +155,9 @@ export function resolveTutorPermission(configured) {
   const fromEnv = typeof process.env.MIMIR_TUTOR_PERMISSION === 'string'
     ? process.env.MIMIR_TUTOR_PERMISSION.trim()
     : ''
-  const requested = fromEnv !== '' ? fromEnv : fromConfig
+  // Precedence: environment (transient override) → settings file (the place
+  // meant for editing) → the bundle row's shipped default.
+  const requested = fromEnv !== '' ? fromEnv : (permissionFromFile() || fromConfig)
   if (requested === '') return DEFAULT_TUTOR_PERMISSION
   return PERMISSION_ALIASES.get(requested) ?? requested
 }

@@ -13,6 +13,7 @@ import {
   attachSessionToWorkspace,
   permissionLabel,
   resolveTutorPermission,
+  tutorConfigPath,
 } from '../coordinator.js'
 
 /** Let queued promise continuations run. */
@@ -194,4 +195,36 @@ test('permission application leaves an unavailable service or preset alone', () 
     },
   }
   assert.equal(applySessionPermission(ctx, session, 'auto'), undefined)
+})
+
+test('the settings file is re-read on every call and beats the row config', () => {
+  const saved = process.env.MIMIR_TUTOR_PERMISSION
+  const savedFile = tutorConfigPath()
+  let original
+  try {
+    delete process.env.MIMIR_TUTOR_PERMISSION
+    try { original = fs.readFileSync(savedFile, 'utf8') } catch { original = undefined }
+    fs.mkdirSync(path.dirname(savedFile), { recursive: true })
+    fs.writeFileSync(savedFile, JSON.stringify({ tutorPermission: '自动授权' }))
+    assert.equal(resolveTutorPermission('workspace-write'), 'auto')
+
+    // An edit applies on the next call, without a restart.
+    fs.writeFileSync(savedFile, JSON.stringify({ tutorPermission: 'workspace-write' }))
+    assert.equal(resolveTutorPermission('auto'), 'workspace-write')
+
+    // A malformed file falls back to the row config.
+    fs.writeFileSync(savedFile, '{ not json')
+    assert.equal(resolveTutorPermission('auto'), 'auto')
+
+    // The environment still wins for one run.
+    process.env.MIMIR_TUTOR_PERMISSION = 'auto'
+    assert.equal(resolveTutorPermission('workspace-write'), 'auto')
+  } finally {
+    if (saved === undefined) delete process.env.MIMIR_TUTOR_PERMISSION
+    else process.env.MIMIR_TUTOR_PERMISSION = saved
+    try {
+      if (original === undefined) fs.rmSync(savedFile, { force: true })
+      else fs.writeFileSync(savedFile, original)
+    } catch { /* the temp home is disposable */ }
+  }
 })
