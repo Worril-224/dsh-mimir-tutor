@@ -185,19 +185,19 @@ plugin_manager  action: install_bundle  target: /绝对路径/dsh-mimir-tutor
 或从 npm 安装（发布后可用；DSH 的插件页可以比较 registry 版本）：
 
 ```text
-plugin_manager  action: install_bundle  target: dsh-mimir-tutor@1.6.0
+plugin_manager  action: install_bundle  target: dsh-mimir-tutor@1.6.1
 ```
 
 或：
 
 ```bash
-dsh plugin --profile web add dsh-mimir-tutor@1.6.0
+dsh plugin --profile web add dsh-mimir-tutor@1.6.1
 ```
 
 从 GitHub 安装（开发版）：
 
 ```bash
-dsh plugin --profile web add github:Worril-224/dsh-mimir-tutor#v1.6.0
+dsh plugin --profile web add github:Worril-224/dsh-mimir-tutor#v1.6.1
 ```
 
 安装后重启 Host（Desktop 重开应用或 `dsh web`），新会话的预设选择器里会出现 **Mimir 导师** 和 **Mimir · Leader**。
@@ -284,6 +284,11 @@ Leader 会先和你确认拆分，再为每个模块调用 `mimir_leader_open`�
 
 ## Changelog
 
+- **v1.6.1** — 修复 D5：插件用 `ctx.agents.create()` 开的导师会话不登记进工作区，全部落在「未分组」。
+  - 创建后调用 `ctx.workspaceRegistry.resolveByPath(cwd)` + `workspace.attachSession(sessionId)`；服务用 `ctx.get()` 懒读，缺失时静默跳过（headless / ACP 等没有工作区的部署照常加载）。
+  - `mimir_leader_list` 对名单里的历史会话做一次惰性补登记，旧会话也能回到工作区分组。
+  - 工具描述与返回文案不再写死「未分组」。
+  - D6 确认为设计如此：`mimir_new_session` 的 `next` 只出现在返回的 note 里，不替学习者在新会话里发消息（参数说明已写明）。
 - **v1.6.0** — 修复插件创建的导师会话「永远跑不完第一回合」：
   - 根因：交给 `agent.followup()` / `agent.steer()` 的消息少了 `role: 'user'`。DSH 的 DeepSeek 序列化器按 `role` 合并相邻消息，`undefined` 会与「还没有上一条」判为相等，随后解引用空值抛 `TypeError`，被适配器包成 `TRANSPORT`（11 ms 内失败、重试 5 次）。现在按 `createUserMessage()` 的完整形状构造消息（`id` + `role` + `content` + `source`）。
   - `ctx.agents.create()` 现在传 `agentOptions`：优先 `ctx.agentDefaultModel.currentSelection()`，取不到才用兜底常量，修掉 `has no provider/model`。

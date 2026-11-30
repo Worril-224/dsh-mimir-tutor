@@ -65,6 +65,34 @@ export function getCoordinator() {
   return created
 }
 
+/**
+ * Attach one Session to the Workspace that owns its directory.
+ *
+ * `ctx.agents.create()` writes the Session only. Workspace membership is a
+ * separate registration that the Host performs at its own creation entry
+ * points; without it the Session shows up under "未分组". The registry is read
+ * lazily through `ctx.get()` because it is optional: a deployment without
+ * workspaces (headless, ACP) must keep loading this plugin.
+ * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+ * @param {string} sessionId - Session to register.
+ * @param {string | undefined} cwd - directory the Session owns.
+ * @returns {Promise<boolean>} whether a Workspace accepted the Session.
+ */
+export async function attachSessionToWorkspace(ctx, sessionId, cwd) {
+  try {
+    if (cwd === undefined || typeof ctx.get !== 'function') return false
+    const registry = ctx.get('workspaceRegistry')
+    if (registry === undefined || typeof registry.resolveByPath !== 'function') return false
+    const workspace = await registry.resolveByPath(cwd)
+    if (workspace === undefined || typeof workspace.attachSession !== 'function') return false
+    await workspace.attachSession(sessionId)
+    return true
+  } catch {
+    // Grouping is a convenience; failing it must not abort opening a module.
+    return false
+  }
+}
+
 /** Error used when a queued acquire is cancelled before it is granted. */
 function cancelledError() {
   return new Error('共享写锁申请已取消；当前没有获得写锁，也没有写入任何文件。')

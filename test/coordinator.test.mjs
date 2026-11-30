@@ -7,7 +7,7 @@ import path from 'node:path'
 process.env.DSH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'mimir-test-'))
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Coordinator } from '../coordinator.js'
+import { Coordinator, attachSessionToWorkspace } from '../coordinator.js'
 
 /** Let queued promise continuations run. */
 const tick = () => new Promise((resolve) => setImmediate(resolve))
@@ -99,4 +99,40 @@ test('releaseAllForSession cleans the holder and one session waiters', async () 
   const leaseC = await waitingC
   await assert.rejects(waitingB, /取消/)
   coordinator.release(leaseC.leaseId, 'session-c')
+})
+
+test('workspace attach registers the Session when a workspace owns the directory', async () => {
+  const attached = []
+  const ctx = {
+    get(name) {
+      if (name !== 'workspaceRegistry') return undefined
+      return {
+        async resolveByPath(directory) {
+          return directory === '/vault' ? { attachSession: async (id) => { attached.push(id) } } : undefined
+        },
+      }
+    },
+  }
+  assert.equal(await attachSessionToWorkspace(ctx, 'session-a', '/vault'), true)
+  assert.deepEqual(attached, ['session-a'])
+  assert.equal(await attachSessionToWorkspace(ctx, 'session-b', '/elsewhere'), false)
+})
+
+test('workspace attach is a no-op without the service or a directory', async () => {
+  assert.equal(await attachSessionToWorkspace({}, 'session-a', '/vault'), false)
+  assert.equal(await attachSessionToWorkspace({ get: () => undefined }, 'session-a', '/vault'), false)
+  assert.equal(await attachSessionToWorkspace({ get: () => undefined }, 'session-a', undefined), false)
+})
+
+test('workspace attach swallows registry failures', async () => {
+  const ctx = {
+    get() {
+      return {
+        resolveByPath() {
+          throw new Error('workspace storage is read-only')
+        },
+      }
+    },
+  }
+  assert.equal(await attachSessionToWorkspace(ctx, 'session-a', '/vault'), false)
 })

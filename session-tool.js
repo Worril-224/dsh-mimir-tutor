@@ -13,7 +13,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { LEADER_OPENING_MARKER } from './coordinator.js'
+import { LEADER_OPENING_MARKER, attachSessionToWorkspace } from './coordinator.js'
 
 /** Plugin name shown by the loader. */
 export const name = 'mimir-new-session'
@@ -143,6 +143,8 @@ export function apply(ctx) {
           agent.session.append('agent-preset/selected', { agentPreset: PRESET })
         },
       })
+
+      await attachSessionToWorkspace(ctx, handle.agent.id, cwd)
 
       const title = titleOf(args.title)
       let stored = title

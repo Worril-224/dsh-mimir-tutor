@@ -15,7 +15,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { LEADER_OPENING_MARKER, getCoordinator } from './coordinator.js'
+import { LEADER_OPENING_MARKER, attachSessionToWorkspace, getCoordinator } from './coordinator.js'
 
 /** Plugin name shown by the loader. */
 export const name = 'mimir-leader-tools'
@@ -329,7 +329,7 @@ export function apply(ctx) {
       '学习者确认课程拆分后，每个模块调用一次；一个模块只开一个会话，不要重复开同一模块。',
       'opening 是导师看到的第一条消息：写清本模块的目标、范围、依赖、必须写回的内容，以及结束时怎么报告。',
       '工具会补齐调度约定（不要自己开新会话、共享文件先申请 mimir_shared_lock、结束写模块报告），但 opening 本身必须自足。',
-      '会话与 Leader 同一工作目录、使用同一个「Mimir 导师」预设，标题已设好；调用后出现在学习者会话列表的「未分组」里。',
+      '会话与 Leader 同一工作目录、使用同一个「Mimir 导师」预设，标题已设好；调用后会登记进学习者当前的工作区分组。',
       '返回的 note 会写明第一回合结果是完成、失败还是仍在运行；失败时把错误原文转告学习者，不要谎报成功。',
     ].join(''),
     parameters: {
@@ -397,6 +397,9 @@ export function apply(ctx) {
       }
 
       const sessionId = handle.agent.id
+      // Workspace membership is a separate registration the Host does at its own
+      // entry points; without it the Session lands under "未分组".
+      await attachSessionToWorkspace(ctx, sessionId, cwd)
       // Capture the sequence before queueing: a fast transport failure settles
       // the turn in well under a second.
       const outcomes = turnOutcome(handle.agent, handle.agent.session.seq)
@@ -425,7 +428,7 @@ export function apply(ctx) {
       return {
         sessionId,
         title: stored,
-        note: `已开启导师会话《${stored}》（${sessionId}），并把你的第一句话发给它；${describeOutcome('第一回合', outcome)}学习者在左侧会话列表的「未分组」里切换过去即可。`,
+        note: `已开启导师会话《${stored}》（${sessionId}），并把你的第一句话发给它；${describeOutcome('第一回合', outcome)}学习者在左侧会话列表里切换过去即可。`,
       }
     },
   })
@@ -501,6 +504,15 @@ export function apply(ctx) {
     async execute(_args, exec) {
       const leader = callerOf(exec, 'mimir_leader_list')
       const roster = getCoordinator().mentorsOf(leader.session.id)
+      // Lazy repair: Sessions opened before D5's fix are still ungrouped.
+      for (const record of roster) {
+        const live = ctx.agents.get(record.sessionId)
+        await attachSessionToWorkspace(
+          ctx,
+          record.sessionId,
+          live === undefined ? leader.session.header.cwd : live.session.header.cwd,
+        )
+      }
       if (roster.length === 0) {
         return { note: '你还没有开启任何导师会话。先用 mimir_leader_open 开一个模块。' }
       }

@@ -5,16 +5,25 @@ import path from 'node:path'
 // The coordinator persists its roster under $DSH_HOME. Point it at a throwaway
 // home so a test run never reads or writes the developer's real Leader roster.
 process.env.DSH_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'mimir-test-'))
-import test from 'node:test'
+import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { apply as applyLeader } from '../leader-tool.js'
+import { getCoordinator } from '../coordinator.js'
 import { apply as applySharedLock } from '../shared-lock-tool.js'
+
+// The coordinator is process-wide, so one test's roster would leak into the
+// next; every case starts from an empty roster.
+beforeEach(() => {
+  getCoordinator().leaders.clear()
+})
 
 /** Build a fake Cordis context good enough for the Leader and lock tools. */
 function fakeContext() {
   const tools = new Map()
   const agents = new Map()
   const listeners = new Map()
+  // Workspace membership is a separate registration; record every attach.
+  const attached = []
   const ctx = {
     tools: {
       register(definition) {
@@ -92,6 +101,14 @@ function fakeContext() {
       },
       async mount() {},
     },
+    get(name) {
+      if (name !== 'workspaceRegistry') return undefined
+      return {
+        async resolveByPath() {
+          return { attachSession: async (id) => { attached.push(id) } }
+        },
+      }
+    },
     sessionTitle: {
       rename(session, title) {
         session.title = title
@@ -102,7 +119,7 @@ function fakeContext() {
       },
     },
   }
-  return { ctx, tools, agents, listeners }
+  return { ctx, tools, agents, listeners, attached }
 }
 
 function fakeLeader() {
@@ -124,7 +141,7 @@ function fakeLeader() {
 const exec = (agent) => ({ agent, signal: new AbortController().signal, callId: 'call-1' })
 
 test('leader opens a tutor Session, titles it, and writes its first message', async () => {
-  const { ctx, tools, agents } = fakeContext()
+  const { ctx, tools, agents, attached } = fakeContext()
   applyLeader(ctx)
   const leader = fakeLeader()
 
@@ -136,6 +153,9 @@ test('leader opens a tutor Session, titles it, and writes its first message', as
   assert.equal(opened.title, '概率论 · 条件概率')
   assert.match(opened.note, /已开启导师会话/)
   assert.match(opened.note, /第一回合已完成/)
+  // D5 regression: the Session must be registered into its Workspace, or the
+  // learner only ever finds it under "未分组".
+  assert.deepEqual(attached, [opened.sessionId])
   const tutor = agents.get(opened.sessionId)
   // Regression: the harness's serializer groups wire messages by `role`. A
   // message without `role: 'user'` used to reach the DeepSeek adapter, which
@@ -158,7 +178,7 @@ test('leader opens a tutor Session, titles it, and writes its first message', as
 })
 
 test('leader lists, sends, reads, and stops its tutors', async () => {
-  const { ctx, tools, agents } = fakeContext()
+  const { ctx, tools, agents, attached } = fakeContext()
   applyLeader(ctx)
   const leader = fakeLeader()
 
@@ -169,7 +189,10 @@ test('leader lists, sends, reads, and stops its tutors', async () => {
   const tutor = agents.get(opened.sessionId)
   tutor.status = 'idle'
 
+  // Backfill: listing repairs Sessions opened before the workspace fix.
+  attached.length = 0
   const listed = await tools.get('mimir_leader_list').execute({}, exec(leader))
+  assert.deepEqual(attached, [opened.sessionId])
   assert.match(listed.note, /向量空间/)
   assert.match(listed.note, /idle/)
 
